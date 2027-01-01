@@ -1,0 +1,60 @@
+name: RXlauncle APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/build.yml
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: ZalithLauncher/ZalithLauncher2
+          submodules: recursive
+          ref: 92f96b765baa28ca250fcc75bebbadf377cb5d14
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Android NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;25.2.9519653" > /dev/null || true
+          test -f "$ANDROID_HOME/ndk/25.2.9519653/source.properties"
+
+      - name: Rename to RXlauncle
+        run: |
+          P=ZalithLauncher/gradle.properties
+          sed -i 's/^launcher_name=.*/launcher_name=RXlauncle/' $P
+          sed -i 's/^launcher_app_name=.*/launcher_app_name=RXlauncle Unofficial/' $P
+          sed -i 's/^launcher_short_name=.*/launcher_short_name=RX/' $P
+          sed -i 's/applicationId = zalithPackageName/applicationId = "app.rxlauncle"/' ZalithLauncher/build.gradle.kts
+
+      - name: Only Microsoft accounts
+        run: |
+          python3 - <<'PY'
+          p = "ZalithLauncher/src/main/java/com/movtery/zalithlauncher/game/account/AccountsManager.kt"
+          s = open(p, encoding="utf-8").read()
+          for sig in ("suspend fun suspendSaveAccount(account: Account) {",
+                      "suspend fun suspendSaveAccountWithoutSwitching(account: Account) {"):
+              assert s.count(sig) == 1, sig
+              s = s.replace(sig, sig + "\n        if (account.accountType != com.movtery.zalithlauncher.game.account.AccountType.Microsoft) return")
+          open(p, "w", encoding="utf-8").write(s)
+          PY
+
+      - name: Build
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+        run: |
+          chmod +x gradlew
+          ./gradlew ZalithLauncher:assembleDebug -Darch=arm64
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RXlauncle-apk
+          path: ZalithLauncher/build/outputs/apk/debug/*.apk
